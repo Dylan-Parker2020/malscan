@@ -45,12 +45,17 @@ These checks also apply to any startup item a normal scan finds.
 
 ## AI explanations
 
-For any flagged file, click **✦ Explain with AI**, or run `python3 -m malscan ai explain <file>`. Claude then explains in plain English what the file seems to do, gives its own verdict (likely malicious / suspicious / likely safe / unclear), and says what to do.
+### Copy for Claude (no setup)
 
-- **Setup:** you need an Anthropic API key from the Claude Console. Paste it in the window's **Settings** tab, or run `python3 -m malscan ai set-key`. It's saved in `~/.malscan/config.json`, readable only by you. Setting the `ANTHROPIC_API_KEY` environment variable also works.
-- **What is sent:** nothing, until you ask about a specific file. Then malscan sends the file's name, type, size, findings and an excerpt of at most about 15 KB: the start of a script plus the parts that matched rules, or readable text pulled out of a program. The whole file is never uploaded.
-- **Cost:** each explanation is one small request billed to your Anthropic account.
-- The AI's answer is a second opinion. malscan never quarantines or deletes anything based on it.
+On any flagged file, click **✦ Copy for Claude**. malscan copies a ready-made question with the file's details, its findings and an excerpt. Click **Open Claude**, paste into a new chat at claude.ai (⌘V) and press Enter. It uses your normal Claude account: no API key and no extra cost. From the command line, `python3 -m malscan ai prompt <file> | pbcopy` does the same.
+
+### Explain with AI (optional, needs an API key)
+
+To get the answer inside malscan instead, add an Anthropic API key from the Claude Console in the window's **Settings** tab, or run `python3 -m malscan ai set-key`. An **✦ Explain with AI** button then appears next to Copy for Claude, and `python3 -m malscan ai explain <file>` works too. The key is saved in `~/.malscan/config.json`, readable only by you. Setting the `ANTHROPIC_API_KEY` environment variable also works. Each explanation is one small request billed to your Anthropic account.
+
+### What is shared
+
+Nothing, until you ask about a specific file. Both ways share the same text: the file's name, type, size, findings and an excerpt of at most about 15 KB (the start of a script plus the parts that matched rules, or readable text pulled out of a program). The whole file is never included. The AI's answer is a second opinion only; malscan never quarantines or deletes anything based on it.
 
 ## Command line
 

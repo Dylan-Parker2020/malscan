@@ -209,6 +209,14 @@ class App:
             except ai.AIError as exc:
                 return 400, {"error": str(exc)}
             return 200, item["ai"]
+        if method == "POST" and route == "ai-prompt":
+            item = self.job.find(body.get("path", "")) if self.job else None
+            if not item:
+                return 404, {"error": "That file isn't in the current results."}
+            try:
+                return 200, {"prompt": ai.chat_prompt(item)}
+            except (ai.AIError, OSError) as exc:
+                return 400, {"error": str(exc)}
         if method == "POST" and route == "ai-key":
             try:
                 ai.set_key(str(body.get("key", "")))

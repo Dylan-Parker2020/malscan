@@ -149,6 +149,9 @@ def cmd_ai(args) -> int:
         if res["verdict"] == "error":
             print("Error: " + str(res["error"]), file=sys.stderr)
             return 1
+        if args.action == "prompt":
+            print(ai.chat_prompt(res))
+            return 0
         print("Asking Claude about {} (malscan verdict: {}, score {})...".format(res["path"], res["verdict"], res["score"]))
         a = ai.explain(res)
     except ai.AIError as exc:
@@ -205,8 +208,8 @@ def build_parser() -> argparse.ArgumentParser:
     k.add_argument("--no-color", action="store_true")
     k.set_defaults(func=cmd_quick)
 
-    a = sub.add_parser("ai", help="AI explanations: 'ai explain FILE', 'ai set-key', 'ai remove-key'")
-    a.add_argument("action", choices=["explain", "set-key", "remove-key"])
+    a = sub.add_parser("ai", help="AI help: 'ai prompt FILE' (text to paste into Claude), 'ai explain FILE' (needs a key)")
+    a.add_argument("action", choices=["prompt", "explain", "set-key", "remove-key"])
     a.add_argument("value", nargs="?", help="file to explain, or the key for set-key")
     a.set_defaults(func=cmd_ai)
 

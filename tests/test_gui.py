@@ -120,6 +120,15 @@ class GuiServerTests(unittest.TestCase):
             code, r = self.request("POST", "/api/explain", {"path": bad, "again": True})
             self.assertEqual((code, r["error"]), (400, "No key"))
 
+    def test_copy_for_claude_prompt(self):
+        self.request("POST", "/api/scan", {"paths": [self.scan_dir]})
+        bad = self.wait_done()["flagged"][0]["path"]
+        code, r = self.request("POST", "/api/ai-prompt", {"path": bad})
+        self.assertEqual(code, 200)
+        self.assertIn("eicar.com", r["prompt"])
+        self.assertIn("untrusted", r["prompt"].lower())
+        self.assertIn("<file_excerpt>", r["prompt"])
+
     def test_quick_scan_endpoint(self):
         with mock.patch.object(gui.quickscan, "quick_targets", return_value=[self.scan_dir]):
             code, _ = self.request("POST", "/api/scan", {"quick": True})

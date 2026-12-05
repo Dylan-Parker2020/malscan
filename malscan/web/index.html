@@ -46,7 +46,7 @@
   .btn { display: inline-block; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 8px;
                padding: 8px 14px; font: inherit; font-weight: 550; cursor: pointer; white-space: nowrap; }
   .btn:hover { border-color: var(--muted); }
-  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
   button.danger { color: var(--bad); }
   .btn:disabled { opacity: 0.45; cursor: default; }
   .small { padding: 4px 10px; font-size: 12px; }
@@ -217,8 +217,9 @@
   <section id="view-s" class="hidden">
     <div class="panel">
       <h2>AI explanations</h2>
-      <p style="margin-top:0">Click <b>Explain with AI</b> on a flagged file and Claude describes, in plain English, what the file seems to do and how worried to be.
-        This needs an Anthropic API key. You can create one in the Claude Console (console.anthropic.com). Each explanation costs a small amount on your Anthropic account.</p>
+      <p style="margin-top:0"><b>No setup needed:</b> on any flagged file, click <b>✦ Copy for Claude</b>, then paste into a chat at claude.ai. It uses your normal Claude account.</p>
+      <p><b>Optional, answers inside malscan:</b> click <b>Explain with AI</b> on a flagged file and Claude describes, in plain English, what the file seems to do and how worried to be.
+        This needs an Anthropic API key; the button appears once a key is saved. You can create one in the Claude Console (console.anthropic.com). Each explanation costs a small amount on your Anthropic account.</p>
       <div class="settings-row">
         <span>Status:</span><span class="pill" id="ai-status"></span>
       </div>
@@ -336,7 +337,8 @@ async function poll() {
   const prev = Object.fromEntries(flagged.map((f) => [f.path, f]));
   flagged = (s.flagged || []).map((f) => {
     const p = prev[f.path];
-    if (p) { if (p.quarantine_id) f.quarantine_id = p.quarantine_id; if (p.ai) f.ai = p.ai; if (p.aiBusy) f.aiBusy = p.aiBusy; if (p.aiErr) f.aiErr = p.aiErr; }
+    if (p) { if (p.quarantine_id) f.quarantine_id = p.quarantine_id; if (p.ai) f.ai = p.ai; if (p.aiBusy) f.aiBusy = p.aiBusy; if (p.aiErr) f.aiErr = p.aiErr;
+      for (const k of ["copyState", "copyText", "copyLen"]) if (p[k]) f[k] = p[k]; }
     return f;
   });
   renderResults(running);
@@ -373,10 +375,53 @@ function renderResults(running) {
       '</ul><div class="row">' +
       (q ? '<span class="note" style="margin:0">Moved to quarantine (id ' + esc(f.quarantine_id) + ")</span>"
          : '<button class="btn small danger" data-act="quarantine">Quarantine</button><button class="btn small" data-act="reveal">Show in Finder</button>' +
-           (f.ai || f.aiBusy || f.aiErr ? "" : '<button class="btn small" data-act="explain">✦ Explain with AI</button>')) +
+           '<button class="btn small" data-act="copyclaude">✦ Copy for Claude</button>' +
+           (!aiKey || f.ai || f.aiBusy || f.aiErr ? "" : '<button class="btn small" data-act="explain">✦ Explain with AI</button>')) +
       (f.sha256 ? '<code style="margin-left:auto">sha256 ' + esc(f.sha256.slice(0, 16)) + "…</code>" : "") +
-      "</div>" + aiPanel(f) + "</div></div>";
+      "</div>" + copyPanel(f) + aiPanel(f) + "</div></div>";
   }).join("");
+}
+
+function copyPanel(f) {
+  if (!f.copyState) return "";
+  if (f.copyState === "busy") return '<div class="ai"><span class="spinner"></span> Preparing the question…</div>';
+  const open = '<a class="btn small primary" href="https://claude.ai/new" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Open Claude ↗</a>';
+  if (f.copyState === "copied") {
+    return '<div class="ai"><div class="ai-head"><span class="label">✦ Ask Claude</span></div>' +
+      "<p><b>✓ Copied.</b> Open Claude, paste into a new chat (<b>⌘V</b>), and press Enter. Claude will explain what this file does and what to do.</p>" +
+      '<div class="row">' + open + '<button class="btn small" data-act="copyclaude">Copy again</button></div>' +
+      '<div class="fine">The copied text includes this file\'s name, malscan\'s findings and an excerpt (about ' +
+      fmt(Math.max(1, Math.round(f.copyLen / 1024))) + ' KB), never the whole file.</div></div>';
+  }
+  // Copy failed (some browsers block it): show the text to copy by hand.
+  return '<div class="ai"><div class="ai-head"><span class="label">✦ Ask Claude</span></div>' +
+    "<p>Your browser didn't allow automatic copying. Click in the box, press <b>⌘A</b> then <b>⌘C</b>, then open Claude and paste.</p>" +
+    '<textarea readonly style="width:100%;height:140px;font:12px var(--mono);background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px">' +
+    esc(f.copyText) + "</textarea><div class=\"row\" style=\"margin-top:8px\">" + open + "</div></div>";
+}
+
+async function copyForClaude(path) {
+  const f = flagged.find((x) => x.path === path); if (!f) return;
+  const textPromise = api("ai-prompt", { path }).then((r) => r.prompt);
+  let copied = false;
+  // Start the clipboard write inside the click itself (Safari requires that), with the text arriving a moment later.
+  try {
+    if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+      const blob = textPromise.then((t) => new Blob([t], { type: "text/plain" }));
+      const write = navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
+      f.copyState = "busy"; renderResults(false);
+      await write; copied = true;
+    }
+  } catch (e) { /* fall back below */ }
+  let text;
+  try { text = await textPromise; }
+  catch (e) { f.copyState = ""; renderResults(false); toast(e.message, true); return; }
+  if (!copied) {
+    try { await navigator.clipboard.writeText(text); copied = true; } catch (e) { copied = false; }
+  }
+  f.copyText = text; f.copyLen = text.length; f.copyState = copied ? "copied" : "manual";
+  renderResults(lastState === "finding" || lastState === "scanning");
+  if (copied) toast("Copied. Now paste it into Claude");
 }
 
 const VERDICT_TEXT = { likely_malicious: "Likely malicious", suspicious: "Suspicious", likely_safe: "Likely safe", unclear: "Unclear" };
@@ -397,11 +442,13 @@ function aiPanel(f) {
 $("results").onclick = async (e) => {
   const item = e.target.closest(".item"); if (!item) return;
   const path = item.dataset.path, act = e.target.dataset.act;
+  if (e.target.closest("a, textarea, .ai")) { if (!act) return; }
   if (!act) { openItems.has(path) ? openItems.delete(path) : openItems.add(path); item.classList.toggle("open"); return; }
   try {
     if (act === "reveal") await api("reveal", { path });
     if (act === "quarantine") await quarantineOne(path, true);
     if (act === "explain") await explainOne(path);
+    if (act === "copyclaude") await copyForClaude(path);
   } catch (err) { toast(err.message, true); }
 };
 
