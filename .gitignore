@@ -1,0 +1,15 @@
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Scanner output: never upload quarantined files or scan reports
+quarantine/
+.quarantine/
+*.quarantine
+reports/
+*.report.json

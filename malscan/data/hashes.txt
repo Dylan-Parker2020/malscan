@@ -1,0 +1,3 @@
+# Known-malicious file hashes: <sha256-or-md5>  <threat name>
+# Add entries here, or use `python3 -m malscan hash add <hash> <name>`
+# (which writes to ~/.malscan/hashes.txt).

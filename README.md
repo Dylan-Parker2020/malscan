@@ -1,0 +1,67 @@
+# malscan
+
+A lightweight malware scanner for macOS/Linux in pure Python (3.8+, no dependencies).
+
+## How it detects
+
+| Layer | What it does |
+|---|---|
+| **Hash signatures** | SHA-256 / MD5 lookup against a known-bad list (EICAR built in; add your own) |
+| **Heuristic rules** | 26 rules for reverse shells, webshells, obfuscated `eval`/`exec`, PowerShell cradles, Office macro auto-exec, cryptominers, LaunchAgent/cron/Run-key persistence, keyloggers, credential/keychain theft, ransom notes, shadow-copy deletion, Gatekeeper/Defender tampering |
+| **Structural checks** | Double extensions (`invoice.pdf.exe`), executables disguised as documents/images, right-to-left-override filenames, packed/high-entropy binaries, UPX, VBA macros, PDFs with auto-run JavaScript or `/Launch` |
+
+Findings add up to a score from 0 to 100: **≥ 80 malicious**, **≥ 30 suspicious**, otherwise clean.
+
+## Usage
+
+```bash
+python3 -m malscan scan ~/Downloads
+```
+
+```bash
+python3 -m malscan scan ~/Downloads ~/Desktop --json report.json
+```
+
+```bash
+python3 -m malscan scan ~/Downloads --quarantine
+```
+
+Useful flags: `--quarantine suspicious` (quarantine suspicious files as well), `-v` (list every file), `-q` (print only the summary), `--json -` (JSON to stdout), `--all-results`, `--max-size MB`, `--workers N`, `--signatures FILE`.
+
+Exit codes: `0` clean, `1` suspicious found, `2` malicious found, so it works in scripts and CI.
+
+### Quarantine
+
+Quarantined files are moved to `~/.malscan/quarantine/`, XOR-obfuscated so they can't run, and made read-only.
+
+```bash
+python3 -m malscan quarantine list
+```
+
+```bash
+python3 -m malscan quarantine restore <id> --dest ~/restored-file
+```
+
+```bash
+python3 -m malscan quarantine delete <id>
+```
+
+### Custom signatures
+
+```bash
+python3 -m malscan hash add <sha256-or-md5> "Trojan.Example"
+```
+
+This writes to `~/.malscan/hashes.txt`. You can also edit `malscan/data/hashes.txt` or pass `--signatures FILE` (format: `<hash>  <name>` per line).
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests -t .
+```
+
+Test samples (EICAR, reverse shell, webshell, miner, ransom note, disguised executables) are put together at runtime, so the repository itself scans clean.
+
+## Limitations
+
+This is a heuristic scanner, not a replacement for a real antivirus engine. It does not unpack archives, emulate code or receive signature updates. Treat a "suspicious" verdict as something to look at, not as proof.
