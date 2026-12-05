@@ -43,10 +43,17 @@ def quarantine(path: str, reason: str = "", sha256: str = "") -> str:
     os.makedirs(VAULT, mode=0o700, exist_ok=True)
     qid = uuid.uuid4().hex[:12]
     dst = os.path.join(VAULT, qid + ".bin")
+    mode = os.stat(path).st_mode & 0o7777
     _xor_copy(path, dst)
     os.chmod(dst, 0o400)
-    mode = os.stat(path).st_mode & 0o7777
-    os.remove(path)
+    try:
+        os.remove(path)
+    except OSError:
+        # Couldn't remove the original (e.g. no permission): undo, so the
+        # vault never holds a copy that isn't listed anywhere.
+        os.chmod(dst, 0o600)
+        os.remove(dst)
+        raise
     index = _load()
     index[qid] = {"original_path": path, "reason": reason, "sha256": sha256, "mode": mode,
                   "quarantined_at": time.strftime("%Y-%m-%dT%H:%M:%S")}

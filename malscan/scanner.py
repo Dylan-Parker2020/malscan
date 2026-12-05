@@ -3,6 +3,7 @@
 import hashlib
 import os
 import time
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, Iterator, List, Optional
 
@@ -12,8 +13,15 @@ from .signatures import SignatureDB
 
 DEFAULT_MAX_SIZE = 100 * 1024 * 1024        # skip files larger than this
 CONTENT_SCAN_LIMIT = 20 * 1024 * 1024       # only regex-scan the first N bytes
+ARCHIVE_MAX_MEMBERS = 500                   # only look at the first N files in a zip
 SKIP_DIRS = {".git", ".hg", ".svn", "node_modules", "__pycache__", ".Trash"}
 SELF_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def _inside(path: str, directory: str) -> bool:
+    """True if path is directory itself or somewhere below it."""
+    path, directory = os.path.abspath(path), os.path.abspath(directory)
+    return path == directory or path.startswith(directory.rstrip(os.sep) + os.sep)
 
 
 class Finding(dict):
@@ -52,7 +60,7 @@ class Scanner:
             return
         for root, dirs, files in os.walk(target, followlinks=self.follow_symlinks):
             dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
-            if not self.include_self and os.path.abspath(root).startswith(SELF_DIR):
+            if not self.include_self and _inside(root, SELF_DIR):
                 dirs[:] = []
                 continue
             for name in files:
@@ -90,9 +98,28 @@ class Scanner:
         result["sha256"], result["md5"] = sha.hexdigest(), md5.hexdigest()
         kind = filetypes.detect(data[:4096], path)
         result["kind"] = kind
-        findings: List[Dict] = []
+        findings = self._analyze(path, data, kind, result["sha256"], result["md5"])
+        score = sum(f["score"] for f in findings)
 
-        known = self.sigs.lookup(result["sha256"], result["md5"])
+        if kind == "zip":
+            archive_findings = self._scan_archive(path)
+            findings.extend(archive_findings)
+            # One bad file inside the archive decides it; don't let many
+            # weak hits in different files add up to a false "malicious".
+            per_member: Dict[str, int] = {}
+            for f in archive_findings:
+                per_member[f["member"]] = per_member.get(f["member"], 0) + f["score"]
+            score += max(per_member.values(), default=0)
+
+        result["findings"] = findings
+        result["score"] = min(100, score)
+        result["verdict"] = _verdict(result["score"])
+        return result
+
+    def _analyze(self, path: str, data: bytes, kind: str, sha256: str, md5: str) -> List[Dict]:
+        """Run hash, rule and structural checks on one file's content."""
+        findings: List[Dict] = []
+        known = self.sigs.lookup(sha256, md5)
         if known:
             findings.append(Finding(id="hash_match", description="Known malware: " + known, score=100))
 
@@ -108,11 +135,39 @@ class Scanner:
 
         for rid, desc, score in filetypes.structural_findings(path, kind, data):
             findings.append(Finding(id=rid, description=desc, score=score))
+        return findings
 
-        result["findings"] = findings
-        result["score"] = min(100, sum(f["score"] for f in findings))
-        result["verdict"] = _verdict(result["score"])
-        return result
+    def _scan_archive(self, path: str) -> List[Dict]:
+        """Scan the files inside a zip archive (one level deep, no nested archives).
+
+        Office documents (.docx, .xlsx, ...) are zips too, but their parts are
+        XML, not files a user would run, so they are left to the macro checks.
+        """
+        findings: List[Dict] = []
+        try:
+            with zipfile.ZipFile(path) as zf:
+                names = zf.namelist()
+                if "[Content_Types].xml" in names:
+                    return findings
+                for info in zf.infolist()[:ARCHIVE_MAX_MEMBERS]:
+                    if info.is_dir() or info.flag_bits & 0x1:  # skip folders and encrypted entries
+                        continue
+                    try:
+                        with zf.open(info) as fh:
+                            # Read at most the scan limit, so zip bombs can't fill memory.
+                            data = fh.read(CONTENT_SCAN_LIMIT)
+                    except (zipfile.BadZipFile, RuntimeError, NotImplementedError, OSError, EOFError):
+                        continue
+                    kind = filetypes.detect(data[:4096], info.filename)
+                    sha = hashlib.sha256(data).hexdigest() if info.file_size <= CONTENT_SCAN_LIMIT else ""
+                    md5 = hashlib.md5(data).hexdigest() if sha else ""
+                    for f in self._analyze(info.filename, data, kind, sha, md5):
+                        f["member"] = info.filename
+                        f["description"] = "{} (inside archive: {})".format(f["description"], info.filename)
+                        findings.append(f)
+        except (zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError):
+            pass
+        return findings
 
     # -- many files ----------------------------------------------------------
     def scan(self, targets: List[str], workers: int = 8, progress=None) -> Dict:

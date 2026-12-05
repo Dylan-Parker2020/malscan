@@ -8,6 +8,7 @@ A lightweight malware scanner for macOS/Linux in pure Python (3.8+, no dependenc
 |---|---|
 | **Hash signatures** | SHA-256 / MD5 lookup against a known-bad list (EICAR built in; add your own) |
 | **Heuristic rules** | 26 rules for reverse shells, webshells, obfuscated `eval`/`exec`, PowerShell cradles, Office macro auto-exec, cryptominers, LaunchAgent/cron/Run-key persistence, keyloggers, credential/keychain theft, ransom notes, shadow-copy deletion, Gatekeeper/Defender tampering |
+| **Zip archives** | Files inside `.zip` archives are scanned too (one level deep, first 500 files; encrypted entries are skipped) |
 | **Structural checks** | Double extensions (`invoice.pdf.exe`), executables disguised as documents/images, right-to-left-override filenames, packed/high-entropy binaries, UPX, VBA macros, PDFs with auto-run JavaScript or `/Launch` |
 
 Findings add up to a score from 0 to 100: **≥ 80 malicious**, **≥ 30 suspicious**, otherwise clean.
@@ -64,4 +65,4 @@ Test samples (EICAR, reverse shell, webshell, miner, ransom note, disguised exec
 
 ## Limitations
 
-This is a heuristic scanner, not a replacement for a real antivirus engine. It does not unpack archives, emulate code or receive signature updates. Treat a "suspicious" verdict as something to look at, not as proof.
+This is a heuristic scanner, not a replacement for a real antivirus engine. It only looks one level into zip archives (not nested archives, `.tar`, `.rar` or `.dmg`), does not emulate code or receive signature updates. Treat a "suspicious" verdict as something to look at, not as proof.

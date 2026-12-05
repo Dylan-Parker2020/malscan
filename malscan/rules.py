@@ -79,8 +79,11 @@ RULES: List[Rule] = [
     # --- Credential theft / spying -----------------------------------------
     Rule("keylogger_api", "Keyboard hooking API (possible keylogger)", 30,
          _r(rb"SetWindowsHookEx[AW]?|GetAsyncKeyState|CGEventTapCreate")),
+    # Needs a browser name nearby, so ordinary programs that just say
+    # "login data" (gpg does) aren't flagged.
     Rule("browser_cred_theft", "Accesses browser credential stores", 35,
-         _r(rb"Login Data|logins\.json|key4\.db|Local State[\s\S]{0,200}encrypted_key")),
+         re.compile(rb"(?:Chrome|Chromium|Edge|Brave|Opera|Vivaldi|Firefox|Mozilla)[^\n]{0,200}?"
+                    rb"(?:Login Data|logins\.json|key4\.db)|Local State[\s\S]{0,200}encrypted_key")),
     Rule("keychain_dump", "Dumps macOS keychain secrets", 50,
          _r(rb"security\s+(?:dump-keychain|find-generic-password[^\n]{0,80}-w)"), SCRIPT),
 
