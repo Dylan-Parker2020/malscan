@@ -8,6 +8,7 @@ A lightweight malware scanner for macOS/Linux in pure Python (3.8+, no dependenc
 |---|---|
 | **Hash signatures** | SHA-256 / MD5 lookup against a known-bad list (EICAR built in; add your own) |
 | **Heuristic rules** | 26 rules for reverse shells, webshells, obfuscated `eval`/`exec`, PowerShell cradles, Office macro auto-exec, cryptominers, LaunchAgent/cron/Run-key persistence, keyloggers, credential/keychain theft, ransom notes, shadow-copy deletion, Gatekeeper/Defender tampering |
+| **Startup items** | LaunchAgents/LaunchDaemons that run hidden or temp-folder programs, inline download scripts, or fake `com.apple` names (see Quick Scan) |
 | **Zip archives** | Files inside `.zip` archives are scanned too (one level deep, first 500 files; encrypted entries are skipped) |
 | **Structural checks** | Double extensions (`invoice.pdf.exe`), executables disguised as documents/images, right-to-left-override filenames, packed/high-entropy binaries, UPX, VBA macros, PDFs with auto-run JavaScript or `/Launch` |
 
@@ -24,6 +25,32 @@ This opens malscan in your web browser. Pick folders (Downloads is pre-selected)
 On a Mac you can also double-click **`Start malscan.command`** in the project folder. (The first time, right-click it and choose **Open**, because macOS blocks unsigned scripts.)
 
 The window is served only to this computer (`127.0.0.1`) and every request needs a random code that's in the link malscan prints, so other websites can't control it. Keep the Terminal window open while you use it; press Ctrl+C there to stop.
+
+## Quick Scan
+
+Click **Quick Scan** in the window, or run:
+
+```bash
+python3 -m malscan quick
+```
+
+It checks only the places malware uses to start itself automatically, so it takes seconds: on a Mac, `~/Library/LaunchAgents`, `/Library/LaunchAgents`, `/Library/LaunchDaemons` and `/Library/StartupItems`, plus shell start-up files such as `~/.zshrc`. For each startup item it reads the settings file (XML or binary plist) and also scans the program it launches. It warns about items that:
+
+- run a program from a temporary, shared or hidden folder
+- run inline shell/Python code at login, especially code that downloads or decodes something
+- call themselves `com.apple.…` but don't run an Apple program
+- point at a program that no longer exists (a low-score leftover, often from removed software)
+
+These checks also apply to any startup item a normal scan finds.
+
+## AI explanations
+
+For any flagged file, click **✦ Explain with AI**, or run `python3 -m malscan ai explain <file>`. Claude then explains in plain English what the file seems to do, gives its own verdict (likely malicious / suspicious / likely safe / unclear), and says what to do.
+
+- **Setup:** you need an Anthropic API key from the Claude Console. Paste it in the window's **Settings** tab, or run `python3 -m malscan ai set-key`. It's saved in `~/.malscan/config.json`, readable only by you. Setting the `ANTHROPIC_API_KEY` environment variable also works.
+- **What is sent:** nothing, until you ask about a specific file. Then malscan sends the file's name, type, size, findings and an excerpt of at most about 15 KB: the start of a script plus the parts that matched rules, or readable text pulled out of a program. The whole file is never uploaded.
+- **Cost:** each explanation is one small request billed to your Anthropic account.
+- The AI's answer is a second opinion. malscan never quarantines or deletes anything based on it.
 
 ## Command line
 

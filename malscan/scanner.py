@@ -7,7 +7,7 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, Iterator, List, Optional
 
-from . import filetypes
+from . import filetypes, quickscan
 from .rules import MALICIOUS_THRESHOLD, PREFILTERS, RULES, SUSPICIOUS_THRESHOLD
 from .signatures import SignatureDB
 
@@ -135,6 +135,13 @@ class Scanner:
 
         for rid, desc, score in filetypes.structural_findings(path, kind, data):
             findings.append(Finding(id=rid, description=desc, score=score))
+
+        if path.endswith(".plist"):
+            launch = quickscan.launch_findings(path, data)
+            if launch:
+                # The plist-aware checks replace the plain-text LaunchAgent rule (no double counting).
+                findings = [f for f in findings if f["id"] != "macos_launchagent_hidden"]
+                findings += [Finding(id=rid, description=desc, score=score) for rid, desc, score in launch]
         return findings
 
     def _scan_archive(self, path: str) -> List[Dict]:

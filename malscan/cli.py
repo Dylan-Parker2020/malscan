@@ -112,6 +112,59 @@ def cmd_hash(args) -> int:
     return 0
 
 
+def cmd_quick(args) -> int:
+    from .quickscan import quick_targets
+    targets = quick_targets()
+    if not targets:
+        print("No startup locations found on this computer.")
+        return 0
+    print("Quick Scan: checking {} startup locations and the programs they launch".format(len(targets)))
+    argv = ["scan", *targets, "--max-size", "200"]
+    for flag, value in (("--json", args.json), ("--quarantine", args.quarantine)):
+        if value:
+            argv += [flag, value]
+    if args.verbose:
+        argv.append("-v")
+    if args.no_color:
+        argv.append("--no-color")
+    return main(argv)
+
+
+def cmd_ai(args) -> int:
+    from . import ai
+    try:
+        if args.action == "set-key":
+            key = args.value or input("Paste your Anthropic API key: ").strip()
+            ai.set_key(key)
+            print("Saved to " + ai.CONFIG)
+            return 0
+        if args.action == "remove-key":
+            ai.set_key("")
+            print("Removed.")
+            return 0
+        if not args.value:
+            print("Error: give a file to explain", file=sys.stderr)
+            return 1
+        res = Scanner(SignatureDB()).scan_file(os.path.abspath(args.value))
+        if res["verdict"] == "error":
+            print("Error: " + str(res["error"]), file=sys.stderr)
+            return 1
+        print("Asking Claude about {} (malscan verdict: {}, score {})...".format(res["path"], res["verdict"], res["score"]))
+        a = ai.explain(res)
+    except ai.AIError as exc:
+        print("Error: {}".format(exc), file=sys.stderr)
+        return 1
+    print("\nAI verdict: {} ({} confidence)\n\n{}\n".format(a["verdict"].replace("_", " "), a["confidence"], a["summary"]))
+    for line in a["what_it_does"]:
+        print("  - " + line)
+    if a["why_flagged"]:
+        print("\nWhy it was flagged: " + a["why_flagged"])
+    if a["recommendation"]:
+        print("What to do: " + a["recommendation"])
+    print("\n(AI analysis can be wrong. Treat it as a second opinion.)")
+    return 0
+
+
 def cmd_gui(args) -> int:
     from .gui import serve
     return serve(port=args.port, open_browser=not args.no_browser, workers=args.workers)
@@ -144,6 +197,18 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("id", nargs="?")
     q.add_argument("--dest", help="restore to this path instead of the original")
     q.set_defaults(func=cmd_quarantine)
+
+    k = sub.add_parser("quick", help="Quick Scan: check startup items (LaunchAgents etc.) and what they run")
+    k.add_argument("--json", metavar="FILE")
+    k.add_argument("--quarantine", nargs="?", const="malicious", choices=["malicious", "suspicious"])
+    k.add_argument("-v", "--verbose", action="store_true")
+    k.add_argument("--no-color", action="store_true")
+    k.set_defaults(func=cmd_quick)
+
+    a = sub.add_parser("ai", help="AI explanations: 'ai explain FILE', 'ai set-key', 'ai remove-key'")
+    a.add_argument("action", choices=["explain", "set-key", "remove-key"])
+    a.add_argument("value", nargs="?", help="file to explain, or the key for set-key")
+    a.set_defaults(func=cmd_ai)
 
     g = sub.add_parser("gui", help="open the scanner in your web browser")
     g.add_argument("--port", type=int, default=0, help="port to use (default: any free port)")

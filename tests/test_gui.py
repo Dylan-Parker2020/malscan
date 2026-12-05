@@ -106,6 +106,28 @@ class GuiServerTests(unittest.TestCase):
         self.assertEqual(code, 404)
         self.assertTrue(os.path.exists(os.path.join(self.scan_dir, "a.txt")))
 
+    def test_explain_endpoint(self):
+        self.request("POST", "/api/scan", {"paths": [self.scan_dir]})
+        bad = self.wait_done()["flagged"][0]["path"]
+        fake = {"verdict": "likely_malicious", "summary": "test"}
+        with mock.patch.object(gui.ai, "explain", return_value=fake) as ex:
+            code, r = self.request("POST", "/api/explain", {"path": bad})
+            self.assertEqual((code, r), (200, fake))
+            ex.assert_called_once()
+        code, _ = self.request("POST", "/api/explain", {"path": os.path.join(self.scan_dir, "a.txt")})
+        self.assertEqual(code, 404)
+        with mock.patch.object(gui.ai, "explain", side_effect=gui.ai.AIError("No key")):
+            code, r = self.request("POST", "/api/explain", {"path": bad, "again": True})
+            self.assertEqual((code, r["error"]), (400, "No key"))
+
+    def test_quick_scan_endpoint(self):
+        with mock.patch.object(gui.quickscan, "quick_targets", return_value=[self.scan_dir]):
+            code, _ = self.request("POST", "/api/scan", {"quick": True})
+        self.assertEqual(code, 200)
+        status = self.wait_done()
+        self.assertEqual(status["mode"], "quick")
+        self.assertEqual(status["done"], 3)
+
     def test_missing_path_is_reported(self):
         code, r = self.request("POST", "/api/scan", {"paths": ["/no/such/folder"]})
         self.assertEqual(code, 400)

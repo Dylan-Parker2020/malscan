@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Dict, List, Optional
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, quarantine
+from . import __version__, ai, quarantine, quickscan
 from .rules import RULES
 from .scanner import Scanner
 from .signatures import SignatureDB
@@ -34,7 +34,9 @@ BATCH = 64
 class ScanJob:
     """One scan running in a background thread, with a thread-safe snapshot."""
 
-    def __init__(self, paths: List[str], workers: int = 4, signatures: Optional[SignatureDB] = None):
+    def __init__(self, paths: List[str], workers: int = 4, signatures: Optional[SignatureDB] = None,
+                 mode: str = "full"):
+        self.mode = mode
         self.paths = [os.path.abspath(os.path.expanduser(p)) for p in paths]
         self.workers = workers
         self.sigs = signatures
@@ -101,7 +103,7 @@ class ScanJob:
         with self.lock:
             end = self.finished or time.time()
             return {
-                "state": self.state, "paths": self.paths, "total": self.total, "done": self.done,
+                "state": self.state, "mode": self.mode, "paths": self.paths, "total": self.total, "done": self.done,
                 "current": self.current, "counts": dict(self.counts), "error": self.error,
                 "elapsed": round(end - self.started, 1), "recent": list(self.recent),
                 "flagged": sorted(self.flagged, key=lambda r: -r["score"]),
@@ -145,7 +147,8 @@ class App:
         return {"version": __version__, "rules": len(RULES), "signatures": len(SignatureDB()),
                 "platform": sys.platform, "can_browse": sys.platform == "darwin",
                 "quick": [{"name": n, "path": p} for n, p in quick if os.path.isdir(p)],
-                "quarantined": len(quarantine.list_items())}
+                "quarantined": len(quarantine.list_items()),
+                "ai_key": ai.key_source(), "ai_model": ai.MODEL}
 
     # Each handler returns (status, payload).
     def api(self, method: str, route: str, body: Dict):
@@ -156,6 +159,12 @@ class App:
         if method == "POST" and route == "scan":
             if self.job and self.job.state in ("finding", "scanning"):
                 return 409, {"error": "A scan is already running."}
+            if body.get("quick"):
+                paths = quickscan.quick_targets()
+                if not paths:
+                    return 400, {"error": "No startup locations found on this computer."}
+                self.job = ScanJob(paths, self.workers, mode="quick").start()
+                return 200, {"ok": True}
             paths = [p for p in body.get("paths", []) if isinstance(p, str) and p.strip()]
             if not paths:
                 return 400, {"error": "Choose at least one folder or file to scan."}
@@ -189,6 +198,23 @@ class App:
             return 200, {"ok": True}
         if method == "POST" and route == "choose-folder":
             return 200, {"path": _choose_folder()}
+        if method == "POST" and route == "explain":
+            item = self.job.find(body.get("path", "")) if self.job else None
+            if not item:
+                return 404, {"error": "That file isn't in the current results."}
+            if item.get("ai") and not body.get("again"):
+                return 200, item["ai"]
+            try:
+                item["ai"] = ai.explain(item)
+            except ai.AIError as exc:
+                return 400, {"error": str(exc)}
+            return 200, item["ai"]
+        if method == "POST" and route == "ai-key":
+            try:
+                ai.set_key(str(body.get("key", "")))
+            except (ai.AIError, OSError) as exc:
+                return 400, {"error": str(exc)}
+            return 200, {"ai_key": ai.key_source()}
         if method == "GET" and route == "quarantine":
             return 200, {"items": quarantine.list_items()}
         if method == "POST" and route in ("restore", "delete"):

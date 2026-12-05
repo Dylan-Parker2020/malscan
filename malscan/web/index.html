@@ -116,6 +116,22 @@
            transition: all .2s; pointer-events: none; max-width: 80vw; }
   #toast.show { opacity: 1; transform: translateX(-50%); }
   #toast.err { background: var(--bad); color: #fff; }
+  .ai { margin-top: 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); padding: 12px 14px; }
+  .ai-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .ai-head .label { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .ai p { margin: 6px 0; }
+  .ai ul { margin: 6px 0 6px 0; }
+  .ai .fine { font-size: 11px; color: var(--muted); margin-top: 8px; }
+  .v-likely_malicious { background: var(--bad-bg); color: var(--bad); }
+  .v-suspicious { background: var(--warn-bg); color: var(--warn); }
+  .v-likely_safe { background: var(--ok-bg); color: var(--ok); }
+  .v-unclear { background: var(--grey-bg); color: var(--grey); }
+  .spinner { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%;
+             display: inline-block; animation: spin .8s linear infinite; vertical-align: -2px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .quick-hint { color: var(--muted); font-size: 12px; align-self: center; }
+  .settings-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+  .pill { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; }
   .hidden { display: none !important; }
   .note { color: var(--muted); font-size: 12px; margin-top: 12px; }
 </style>
@@ -129,6 +145,7 @@
   <nav>
     <button id="tab-scan" class="on">Scan</button>
     <button id="tab-q">Quarantine <span class="count" id="qcount">0</span></button>
+    <button id="tab-s">Settings</button>
   </nav>
   <div class="meta" id="meta"></div>
 </header>
@@ -147,6 +164,8 @@
       <div class="targets" id="targets"></div>
       <div class="actions">
         <button class="btn primary" id="start">Start scan</button>
+        <button class="btn" id="quickbtn">Quick Scan</button>
+        <span class="quick-hint" id="quickhint">Quick Scan checks only the places malware uses to start automatically. It takes seconds.</span>
         <button class="btn hidden" id="stop">Stop</button>
       </div>
     </div>
@@ -192,6 +211,25 @@
       <h2>Quarantined files</h2>
       <p class="note" style="margin-top:0">Files here are scrambled and locked so they can't run. Restore puts a file back where it was (without permission to run); Delete removes it for good.</p>
       <div id="qlist"></div>
+    </div>
+  </section>
+  <!-- ============ SETTINGS TAB ============ -->
+  <section id="view-s" class="hidden">
+    <div class="panel">
+      <h2>AI explanations</h2>
+      <p style="margin-top:0">Click <b>Explain with AI</b> on a flagged file and Claude describes, in plain English, what the file seems to do and how worried to be.
+        This needs an Anthropic API key. You can create one in the Claude Console (console.anthropic.com). Each explanation costs a small amount on your Anthropic account.</p>
+      <div class="settings-row">
+        <span>Status:</span><span class="pill" id="ai-status"></span>
+      </div>
+      <div class="settings-row">
+        <input type="text" id="ai-key" placeholder="Paste your API key (starts with sk-ant-)" spellcheck="false" autocomplete="off">
+        <button class="btn primary" id="ai-save">Save key</button>
+        <button class="btn danger hidden" id="ai-remove">Remove key</button>
+      </div>
+      <p class="note"><b>What gets sent, and when:</b> nothing is sent unless you click Explain on a specific file. Then malscan sends that file's name, type, size, its findings and an excerpt to Anthropic.
+        The excerpt is at most about 15 KB: the start of a script plus the parts that triggered rules, or readable text pulled out of a program. The whole file is never uploaded.
+        The key is stored only on this computer, in <code>~/.malscan/config.json</code>, readable only by you.</p>
     </div>
   </section>
 </main>
@@ -241,14 +279,16 @@ $("browse").onclick = async () => {
 };
 
 /* ---------- scanning ---------- */
-$("start").onclick = async () => {
+async function beginScan(body) {
   try {
-    await api("scan", { paths: targets });
+    await api("scan", body);
     flagged = []; $("feed").innerHTML = ""; $("results").innerHTML = "";
     $("progress").classList.remove("hidden"); $("lower").classList.remove("hidden");
     startPolling();
   } catch (e) { toast(e.message, true); }
-};
+}
+$("start").onclick = () => beginScan({ paths: targets });
+$("quickbtn").onclick = () => beginScan({ quick: true });
 $("stop").onclick = () => api("cancel", {}).catch((e) => toast(e.message, true));
 
 function startPolling() { clearInterval(polling); poll(); polling = setInterval(poll, 400); }
@@ -259,13 +299,21 @@ async function poll() {
   if (s.state === "idle") { clearInterval(polling); return; }
   const running = s.state === "finding" || s.state === "scanning";
   $("start").classList.toggle("hidden", running); $("stop").classList.toggle("hidden", !running);
+  $("quickbtn").classList.toggle("hidden", running); $("quickhint").classList.toggle("hidden", running);
   document.querySelectorAll("#setup .chip, #add, #browse, #custom").forEach((el) => el.disabled = running);
 
   const pct = s.total ? Math.round(100 * s.done / s.total) : 0;
   $("bar").classList.toggle("indeterminate", s.state === "finding");
   $("bar").firstElementChild.style.width = (s.state === "finding" ? "" : (running ? pct : 100) + "%");
   const rate = s.elapsed > 0 ? Math.round(s.done / s.elapsed) : 0;
-  const big = {
+  const quick = s.mode === "quick";
+  const big = quick ? {
+    finding: "Quick Scan: finding startup items…",
+    scanning: "Quick Scan: checking " + fmt(s.done) + " of " + fmt(s.total) + " startup files",
+    done: "Quick Scan complete — " + fmt(s.done) + " startup files checked",
+    cancelled: "Quick Scan stopped",
+    error: "Scan failed: " + (s.error || "unknown error"),
+  }[s.state] : {
     finding: "Finding files… " + fmt(s.total),
     scanning: "Scanning " + fmt(s.done) + " of " + fmt(s.total) + " files",
     done: "Scan complete — " + fmt(s.done) + " files checked",
@@ -285,8 +333,12 @@ async function poll() {
     esc(r.path.split("/").pop()) + "</span></li>").join("") || '<li style="color:var(--muted)">Waiting…</li>';
 
   // keep local quarantine marks when refreshing results
-  const qmarks = Object.fromEntries(flagged.filter((f) => f.quarantine_id).map((f) => [f.path, f.quarantine_id]));
-  flagged = (s.flagged || []).map((f) => (qmarks[f.path] ? Object.assign(f, { quarantine_id: qmarks[f.path] }) : f));
+  const prev = Object.fromEntries(flagged.map((f) => [f.path, f]));
+  flagged = (s.flagged || []).map((f) => {
+    const p = prev[f.path];
+    if (p) { if (p.quarantine_id) f.quarantine_id = p.quarantine_id; if (p.ai) f.ai = p.ai; if (p.aiBusy) f.aiBusy = p.aiBusy; if (p.aiErr) f.aiErr = p.aiErr; }
+    return f;
+  });
   renderResults(running);
 
   if (!running) {
@@ -320,10 +372,26 @@ function renderResults(running) {
         "<li>" + esc(x.description) + ' <span class="pts">+' + x.score + "</span> <code>" + esc(x.id) + "</code></li>").join("") +
       '</ul><div class="row">' +
       (q ? '<span class="note" style="margin:0">Moved to quarantine (id ' + esc(f.quarantine_id) + ")</span>"
-         : '<button class="btn small danger" data-act="quarantine">Quarantine</button><button class="btn small" data-act="reveal">Show in Finder</button>') +
+         : '<button class="btn small danger" data-act="quarantine">Quarantine</button><button class="btn small" data-act="reveal">Show in Finder</button>' +
+           (f.ai || f.aiBusy || f.aiErr ? "" : '<button class="btn small" data-act="explain">✦ Explain with AI</button>')) +
       (f.sha256 ? '<code style="margin-left:auto">sha256 ' + esc(f.sha256.slice(0, 16)) + "…</code>" : "") +
-      "</div></div></div>";
+      "</div>" + aiPanel(f) + "</div></div>";
   }).join("");
+}
+
+const VERDICT_TEXT = { likely_malicious: "Likely malicious", suspicious: "Suspicious", likely_safe: "Likely safe", unclear: "Unclear" };
+function aiPanel(f) {
+  if (f.aiBusy) return '<div class="ai"><span class="spinner"></span> Asking Claude about this file…</div>';
+  if (f.aiErr) return '<div class="ai"><span style="color:var(--bad)">' + esc(f.aiErr) + '</span> <button class="btn small" data-act="explain">Try again</button></div>';
+  const a = f.ai; if (!a) return "";
+  return '<div class="ai"><div class="ai-head"><span class="label">✦ AI explanation</span>' +
+    '<span class="badge v-' + esc(a.verdict) + '">' + esc(VERDICT_TEXT[a.verdict] || a.verdict) + "</span>" +
+    '<span class="label">' + esc(a.confidence) + " confidence</span></div>" +
+    "<p>" + esc(a.summary) + "</p>" +
+    (a.what_it_does && a.what_it_does.length ? "<ul>" + a.what_it_does.map((x) => "<li>" + esc(x) + "</li>").join("") + "</ul>" : "") +
+    (a.why_flagged ? "<p><b>Why it was flagged:</b> " + esc(a.why_flagged) + "</p>" : "") +
+    (a.recommendation ? "<p><b>What to do:</b> " + esc(a.recommendation) + "</p>" : "") +
+    '<div class="fine">AI can be wrong. Treat this as a second opinion. Sent ' + fmt(Math.round((a.sent_bytes || 0) / 1024)) + " KB to " + esc(a.model || "Claude") + ".</div></div>";
 }
 
 $("results").onclick = async (e) => {
@@ -333,8 +401,19 @@ $("results").onclick = async (e) => {
   try {
     if (act === "reveal") await api("reveal", { path });
     if (act === "quarantine") await quarantineOne(path, true);
+    if (act === "explain") await explainOne(path);
   } catch (err) { toast(err.message, true); }
 };
+
+let aiKey = "";
+async function explainOne(path) {
+  const f = flagged.find((x) => x.path === path); if (!f) return;
+  if (!aiKey) { toast("Add your Anthropic API key in Settings first", true); show("s"); return; }
+  f.aiBusy = true; f.aiErr = ""; renderResults(false);
+  try { f.ai = await api("explain", { path, again: true }); }
+  catch (e) { f.aiErr = e.message; }
+  f.aiBusy = false; renderResults(lastState === "finding" || lastState === "scanning");
+}
 
 async function quarantineOne(path, render) {
   const r = await api("quarantine-file", { path });
@@ -383,13 +462,29 @@ $("qlist").onclick = async (e) => {
   } catch (err) { toast(err.message, true); }
 };
 
+function renderAiStatus() {
+  const st = $("ai-status");
+  st.textContent = aiKey === "environment" ? "Using key from ANTHROPIC_API_KEY" : aiKey === "saved" ? "Key saved ✓" : "No key yet";
+  st.className = "pill " + (aiKey ? "t-ok" : "t-grey");
+  $("ai-remove").classList.toggle("hidden", aiKey !== "saved");
+}
+$("ai-save").onclick = async () => {
+  try { aiKey = (await api("ai-key", { key: $("ai-key").value })).ai_key; $("ai-key").value = ""; renderAiStatus(); toast("Key saved"); }
+  catch (e) { toast(e.message, true); }
+};
+$("ai-remove").onclick = async () => {
+  try { aiKey = (await api("ai-key", { key: "" })).ai_key; renderAiStatus(); toast("Key removed"); }
+  catch (e) { toast(e.message, true); }
+};
+
 function show(tab) {
-  $("view-scan").classList.toggle("hidden", tab !== "scan"); $("view-q").classList.toggle("hidden", tab !== "q");
-  $("tab-scan").classList.toggle("on", tab === "scan"); $("tab-q").classList.toggle("on", tab === "q");
+  for (const t of ["scan", "q", "s"]) { $("view-" + t).classList.toggle("hidden", tab !== t); $("tab-" + t).classList.toggle("on", tab === t); }
   if (tab === "q") renderQuarantine();
+  if (tab === "s") renderAiStatus();
 }
 $("tab-scan").onclick = () => show("scan");
 $("tab-q").onclick = () => show("q");
+$("tab-s").onclick = () => show("s");
 
 /* ---------- start-up ---------- */
 (async function init() {
@@ -398,6 +493,7 @@ $("tab-q").onclick = () => show("q");
     $("ver").textContent = "v" + info.version;
     $("meta").textContent = info.rules + " rules · " + info.signatures + " signatures";
     $("qcount").textContent = info.quarantined;
+    aiKey = info.ai_key || ""; renderAiStatus();
     $("browse").classList.toggle("hidden", !info.can_browse);
     $("quick").innerHTML = info.quick.map((q) =>
       '<button class="chip" data-path="' + esc(q.path) + '">' + esc(q.name) + "</button>").join("");
