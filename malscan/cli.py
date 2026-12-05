@@ -112,6 +112,11 @@ def cmd_hash(args) -> int:
     return 0
 
 
+def cmd_gui(args) -> int:
+    from .gui import serve
+    return serve(port=args.port, open_browser=not args.no_browser, workers=args.workers)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="malscan", description="Lightweight malware scanner")
     p.add_argument("--version", action="version", version="malscan " + __version__)
@@ -139,6 +144,12 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("id", nargs="?")
     q.add_argument("--dest", help="restore to this path instead of the original")
     q.set_defaults(func=cmd_quarantine)
+
+    g = sub.add_parser("gui", help="open the scanner in your web browser")
+    g.add_argument("--port", type=int, default=0, help="port to use (default: any free port)")
+    g.add_argument("--no-browser", action="store_true", help="don't open the browser automatically")
+    g.add_argument("--workers", type=int, default=4, help="parallel worker threads (default 4)")
+    g.set_defaults(func=cmd_gui)
 
     h = sub.add_parser("hash", help="manage the hash signature list")
     h.add_argument("action", choices=["add"])

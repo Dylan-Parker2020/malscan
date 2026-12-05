@@ -13,7 +13,19 @@ A lightweight malware scanner for macOS/Linux in pure Python (3.8+, no dependenc
 
 Findings add up to a score from 0 to 100: **≥ 80 malicious**, **≥ 30 suspicious**, otherwise clean.
 
-## Usage
+## Easiest way: the app window
+
+```bash
+python3 -m malscan gui
+```
+
+This opens malscan in your web browser. Pick folders (Downloads is pre-selected), click **Start scan**, and watch the progress bar, live file feed and results fill in. Click a result to see why it was flagged, then **Quarantine** it or **Show in Finder**. The **Quarantine** tab lets you restore or permanently delete quarantined files, and **Download report** saves a JSON report.
+
+On a Mac you can also double-click **`Start malscan.command`** in the project folder. (The first time, right-click it and choose **Open**, because macOS blocks unsigned scripts.)
+
+The window is served only to this computer (`127.0.0.1`) and every request needs a random code that's in the link malscan prints, so other websites can't control it. Keep the Terminal window open while you use it; press Ctrl+C there to stop.
+
+## Command line
 
 ```bash
 python3 -m malscan scan ~/Downloads

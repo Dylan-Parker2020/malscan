@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>malscan</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --line: #e3e6eb; --text: #1b1f24; --muted: #667085;
+    --accent: #2f5bea; --accent-ink: #ffffff;
+    --bad: #d92d20; --bad-bg: #fef3f2; --warn: #b54708; --warn-bg: #fffaeb;
+    --ok: #067647; --ok-bg: #ecfdf3; --grey: #667085; --grey-bg: #f2f4f7;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111418; --panel: #1a1e24; --line: #2a3039; --text: #e6e9ee; --muted: #98a2b3;
+      --accent: #6d8cff; --accent-ink: #0b1020;
+      --bad: #ff7a70; --bad-bg: #3a1b19; --warn: #fdb022; --warn-bg: #3a2c12;
+      --ok: #47cd89; --ok-bg: #12301f; --grey: #98a2b3; --grey-bg: #232830;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 24px; padding: 14px 28px;
+           background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+  .brand { font-weight: 700; font-size: 17px; letter-spacing: -0.01em; display: flex; align-items: center; gap: 8px; }
+  .brand .shield { width: 22px; height: 22px; }
+  .brand small { font-weight: 500; color: var(--muted); font-size: 12px; }
+  nav { display: flex; gap: 4px; }
+  nav button { background: none; border: 0; padding: 7px 12px; border-radius: 7px; color: var(--muted);
+               font: inherit; font-weight: 550; cursor: pointer; }
+  nav button.on { background: var(--grey-bg); color: var(--text); }
+  nav .count { background: var(--line); border-radius: 9px; padding: 0 6px; font-size: 11px; margin-left: 4px; }
+  .meta { margin-left: auto; color: var(--muted); font-size: 12px; }
+  main { max-width: 1080px; margin: 0 auto; padding: 24px 28px 60px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 18px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 14px; font-weight: 650; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .chip { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 999px;
+          padding: 6px 13px; font: inherit; cursor: pointer; }
+  .chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  input[type=text] { flex: 1; min-width: 240px; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line);
+                     background: var(--bg); color: var(--text); font: 13px var(--mono); }
+  .btn { display: inline-block; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 8px;
+               padding: 8px 14px; font: inherit; font-weight: 550; cursor: pointer; white-space: nowrap; }
+  .btn:hover { border-color: var(--muted); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  button.danger { color: var(--bad); }
+  .btn:disabled { opacity: 0.45; cursor: default; }
+  .small { padding: 4px 10px; font-size: 12px; }
+  .targets { margin: 14px 0 0; display: flex; flex-direction: column; gap: 6px; }
+  .target { display: flex; align-items: center; gap: 8px; font: 13px var(--mono); padding: 7px 10px;
+            background: var(--bg); border-radius: 7px; }
+  .target button { margin-left: auto; background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; }
+  .actions { margin-top: 18px; display: flex; gap: 10px; }
+  .actions .primary { padding: 10px 22px; font-size: 15px; }
+
+  .status-line { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; }
+  .status-line .big { font-size: 20px; font-weight: 650; letter-spacing: -0.01em; }
+  .status-line .sub { color: var(--muted); }
+  .bar { height: 10px; background: var(--grey-bg); border-radius: 6px; overflow: hidden; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .3s ease; }
+  .bar.indeterminate > div { width: 30%; animation: slide 1.1s ease-in-out infinite; }
+  @keyframes slide { from { margin-left: -30%; } to { margin-left: 100%; } }
+  .current { margin-top: 10px; font: 12px var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 18px; }
+  .tile { border-radius: 10px; padding: 12px 14px; }
+  .tile b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; }
+  .tile span { font-size: 12px; font-weight: 600; }
+  .t-bad { background: var(--bad-bg); color: var(--bad); }
+  .t-warn { background: var(--warn-bg); color: var(--warn); }
+  .t-ok { background: var(--ok-bg); color: var(--ok); }
+  .t-grey { background: var(--grey-bg); color: var(--grey); }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 320px; gap: 18px; align-items: start; }
+  @media (max-width: 860px) { .grid2 { grid-template-columns: 1fr; } .tiles { grid-template-columns: repeat(2, 1fr); } }
+  .feed { list-style: none; margin: 0; padding: 0; font: 12px var(--mono); }
+  .feed li { display: flex; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px dashed var(--line); }
+  .feed li:last-child { border: 0; }
+  .feed .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .d-malicious { background: var(--bad); } .d-suspicious { background: var(--warn); }
+  .d-clean { background: var(--ok); } .d-error, .d-skipped { background: var(--grey); }
+
+  .results-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .results-head h2 { margin: 0; }
+  .results-head .row { margin-left: auto; }
+  .empty { text-align: center; padding: 30px 10px; color: var(--muted); }
+  .empty .ok { color: var(--ok); font-size: 16px; font-weight: 650; display: block; margin-bottom: 4px; }
+  .item { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 10px; overflow: hidden; }
+  .item-top { display: flex; gap: 12px; align-items: center; padding: 11px 14px; cursor: pointer; }
+  .badge { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 3px 8px; border-radius: 6px; flex: none; }
+  .b-malicious { background: var(--bad-bg); color: var(--bad); }
+  .b-suspicious { background: var(--warn-bg); color: var(--warn); }
+  .b-quarantined { background: var(--grey-bg); color: var(--grey); }
+  .path { font: 13px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+  .path .dir { color: var(--muted); }
+  .score { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; flex: none; }
+  .item-body { display: none; padding: 0 14px 14px 14px; border-top: 1px solid var(--line); background: var(--bg); }
+  .item.open .item-body { display: block; }
+  .item-body ul { margin: 12px 0; padding-left: 18px; }
+  .item-body li { margin: 3px 0; }
+  .item-body code { font: 12px var(--mono); color: var(--muted); }
+  .pts { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  td { padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td.mono { font: 12px var(--mono); word-break: break-all; }
+  td.nowrap { white-space: nowrap; }
+
+  #toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%) translateY(20px); opacity: 0;
+           background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 9px; font-weight: 550;
+           transition: all .2s; pointer-events: none; max-width: 80vw; }
+  #toast.show { opacity: 1; transform: translateX(-50%); }
+  #toast.err { background: var(--bad); color: #fff; }
+  .hidden { display: none !important; }
+  .note { color: var(--muted); font-size: 12px; margin-top: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg class="shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3z"/><path d="m9 12 2 2 4-4"/></svg>
+    malscan <small id="ver"></small>
+  </div>
+  <nav>
+    <button id="tab-scan" class="on">Scan</button>
+    <button id="tab-q">Quarantine <span class="count" id="qcount">0</span></button>
+  </nav>
+  <div class="meta" id="meta"></div>
+</header>
+
+<main>
+  <!-- ============ SCAN TAB ============ -->
+  <section id="view-scan">
+    <div class="panel" id="setup">
+      <h2>What to scan</h2>
+      <div class="row" id="quick"></div>
+      <div class="row" style="margin-top:12px">
+        <input type="text" id="custom" placeholder="Or type a folder or file path, e.g. ~/Downloads/stuff" spellcheck="false">
+        <button class="btn" id="add">Add</button>
+        <button class="btn hidden" id="browse">Browse…</button>
+      </div>
+      <div class="targets" id="targets"></div>
+      <div class="actions">
+        <button class="btn primary" id="start">Start scan</button>
+        <button class="btn hidden" id="stop">Stop</button>
+      </div>
+    </div>
+
+    <div class="panel hidden" id="progress">
+      <div class="status-line"><span class="big" id="st-big">Starting…</span><span class="sub" id="st-sub"></span></div>
+      <div class="bar" id="bar"><div></div></div>
+      <div class="current" id="current"></div>
+      <div class="tiles">
+        <div class="tile t-bad"><b id="c-mal">0</b><span>Malicious</span></div>
+        <div class="tile t-warn"><b id="c-sus">0</b><span>Suspicious</span></div>
+        <div class="tile t-ok"><b id="c-clean">0</b><span>Clean</span></div>
+        <div class="tile t-grey"><b id="c-skip">0</b><span>Skipped / unreadable</span></div>
+      </div>
+    </div>
+
+    <div class="grid2 hidden" id="lower">
+      <div class="panel">
+        <div class="results-head">
+          <h2>Results</h2>
+          <div class="row">
+            <button class="chip on small" data-f="all">All</button>
+            <button class="chip small" data-f="malicious">Malicious</button>
+            <button class="chip small" data-f="suspicious">Suspicious</button>
+          </div>
+        </div>
+        <div id="results"></div>
+        <div class="row" style="margin-top:6px">
+          <button class="btn small danger hidden" id="q-all">Quarantine all malicious</button>
+          <a class="btn small hidden" id="report" style="text-decoration:none">Download report</a>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>Live activity</h2>
+        <ul class="feed" id="feed"></ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ QUARANTINE TAB ============ -->
+  <section id="view-q" class="hidden">
+    <div class="panel">
+      <h2>Quarantined files</h2>
+      <p class="note" style="margin-top:0">Files here are scrambled and locked so they can't run. Restore puts a file back where it was (without permission to run); Delete removes it for good.</p>
+      <div id="qlist"></div>
+    </div>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script>
+const TOKEN = new URLSearchParams(location.search).get("t") || "";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = (n) => Number(n || 0).toLocaleString();
+let targets = [], filter = "all", polling = null, lastState = null, flagged = [];
+
+async function api(route, body) {
+  const opts = { headers: { "X-Token": TOKEN } };
+  if (body !== undefined) { opts.method = "POST"; opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
+  const r = await fetch("/api/" + route, opts);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || ("Request failed (" + r.status + ")"));
+  return data;
+}
+
+let toastTimer;
+function toast(msg, isErr) {
+  const t = $("toast"); t.textContent = msg; t.className = "show" + (isErr ? " err" : "");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = "", isErr ? 5000 : 2500);
+}
+
+function splitPath(p) {
+  const i = p.lastIndexOf("/");
+  return '<span class="dir">' + esc(p.slice(0, i + 1)) + "</span>" + esc(p.slice(i + 1));
+}
+
+/* ---------- targets ---------- */
+function renderTargets() {
+  $("targets").innerHTML = targets.map((p, i) =>
+    '<div class="target">' + esc(p) + '<button title="Remove" data-i="' + i + '">×</button></div>').join("");
+  document.querySelectorAll("#quick .chip").forEach((c) => c.classList.toggle("on", targets.includes(c.dataset.path)));
+  $("start").disabled = !targets.length;
+}
+function addTarget(p) { p = p.trim(); if (p && !targets.includes(p)) targets.push(p); renderTargets(); }
+$("targets").onclick = (e) => { if (e.target.dataset.i !== undefined) { targets.splice(+e.target.dataset.i, 1); renderTargets(); } };
+$("add").onclick = () => { addTarget($("custom").value); $("custom").value = ""; };
+$("custom").onkeydown = (e) => { if (e.key === "Enter") $("add").click(); };
+$("browse").onclick = async () => {
+  try { const r = await api("choose-folder", {}); if (r.path) addTarget(r.path.replace(/\/$/, "")); }
+  catch (e) { toast(e.message, true); }
+};
+
+/* ---------- scanning ---------- */
+$("start").onclick = async () => {
+  try {
+    await api("scan", { paths: targets });
+    flagged = []; $("feed").innerHTML = ""; $("results").innerHTML = "";
+    $("progress").classList.remove("hidden"); $("lower").classList.remove("hidden");
+    startPolling();
+  } catch (e) { toast(e.message, true); }
+};
+$("stop").onclick = () => api("cancel", {}).catch((e) => toast(e.message, true));
+
+function startPolling() { clearInterval(polling); poll(); polling = setInterval(poll, 400); }
+
+async function poll() {
+  let s;
+  try { s = await api("status"); } catch (e) { return; }
+  if (s.state === "idle") { clearInterval(polling); return; }
+  const running = s.state === "finding" || s.state === "scanning";
+  $("start").classList.toggle("hidden", running); $("stop").classList.toggle("hidden", !running);
+  document.querySelectorAll("#setup .chip, #add, #browse, #custom").forEach((el) => el.disabled = running);
+
+  const pct = s.total ? Math.round(100 * s.done / s.total) : 0;
+  $("bar").classList.toggle("indeterminate", s.state === "finding");
+  $("bar").firstElementChild.style.width = (s.state === "finding" ? "" : (running ? pct : 100) + "%");
+  const rate = s.elapsed > 0 ? Math.round(s.done / s.elapsed) : 0;
+  const big = {
+    finding: "Finding files… " + fmt(s.total),
+    scanning: "Scanning " + fmt(s.done) + " of " + fmt(s.total) + " files",
+    done: "Scan complete — " + fmt(s.done) + " files checked",
+    cancelled: "Scan stopped — " + fmt(s.done) + " of " + fmt(s.total) + " files checked",
+    error: "Scan failed: " + (s.error || "unknown error"),
+  }[s.state];
+  $("st-big").textContent = big;
+  $("st-sub").textContent = (s.state === "scanning" ? pct + "% · " : "") + s.elapsed + "s" + (rate ? " · " + fmt(rate) + " files/s" : "");
+  $("current").textContent = running && s.current ? s.current : "";
+
+  const c = s.counts || {};
+  $("c-mal").textContent = fmt(c.malicious); $("c-sus").textContent = fmt(c.suspicious);
+  $("c-clean").textContent = fmt(c.clean); $("c-skip").textContent = fmt((c.error || 0) + (c.skipped || 0));
+
+  $("feed").innerHTML = (s.recent || []).map((r) =>
+    '<li title="' + esc(r.path) + '"><span class="dot d-' + r.verdict + '"></span><span class="name">' +
+    esc(r.path.split("/").pop()) + "</span></li>").join("") || '<li style="color:var(--muted)">Waiting…</li>';
+
+  // keep local quarantine marks when refreshing results
+  const qmarks = Object.fromEntries(flagged.filter((f) => f.quarantine_id).map((f) => [f.path, f.quarantine_id]));
+  flagged = (s.flagged || []).map((f) => (qmarks[f.path] ? Object.assign(f, { quarantine_id: qmarks[f.path] }) : f));
+  renderResults(running);
+
+  if (!running) {
+    clearInterval(polling);
+    if (lastState && lastState !== s.state) {
+      toast(s.state === "done" ? (flagged.length ? flagged.length + " file(s) need a look" : "No threats found") : big, s.state === "error");
+    }
+  }
+  lastState = s.state;
+}
+
+const openItems = new Set();
+function renderResults(running) {
+  const list = flagged.filter((f) => filter === "all" || f.verdict === filter);
+  const malLeft = flagged.some((f) => f.verdict === "malicious" && !f.quarantine_id);
+  $("q-all").classList.toggle("hidden", running || !malLeft);
+  $("report").classList.toggle("hidden", running);
+  $("report").href = "/api/report?t=" + encodeURIComponent(TOKEN);
+  if (!list.length) {
+    $("results").innerHTML = running ? '<div class="empty">Nothing suspicious so far…</div>'
+      : (flagged.length ? '<div class="empty">Nothing in this filter.</div>'
+      : '<div class="empty"><span class="ok">✓ No threats found</span>Every file looked clean.</div>');
+    return;
+  }
+  $("results").innerHTML = list.map((f) => {
+    const q = !!f.quarantine_id;
+    return '<div class="item' + (openItems.has(f.path) ? " open" : "") + '" data-path="' + esc(f.path) + '">' +
+      '<div class="item-top"><span class="badge ' + (q ? "b-quarantined" : "b-" + f.verdict) + '">' + (q ? "quarantined" : f.verdict) + "</span>" +
+      '<span class="path">' + splitPath(f.path) + '</span><span class="score">score ' + f.score + "</span></div>" +
+      '<div class="item-body"><ul>' + f.findings.map((x) =>
+        "<li>" + esc(x.description) + ' <span class="pts">+' + x.score + "</span> <code>" + esc(x.id) + "</code></li>").join("") +
+      '</ul><div class="row">' +
+      (q ? '<span class="note" style="margin:0">Moved to quarantine (id ' + esc(f.quarantine_id) + ")</span>"
+         : '<button class="btn small danger" data-act="quarantine">Quarantine</button><button class="btn small" data-act="reveal">Show in Finder</button>') +
+      (f.sha256 ? '<code style="margin-left:auto">sha256 ' + esc(f.sha256.slice(0, 16)) + "…</code>" : "") +
+      "</div></div></div>";
+  }).join("");
+}
+
+$("results").onclick = async (e) => {
+  const item = e.target.closest(".item"); if (!item) return;
+  const path = item.dataset.path, act = e.target.dataset.act;
+  if (!act) { openItems.has(path) ? openItems.delete(path) : openItems.add(path); item.classList.toggle("open"); return; }
+  try {
+    if (act === "reveal") await api("reveal", { path });
+    if (act === "quarantine") await quarantineOne(path, true);
+  } catch (err) { toast(err.message, true); }
+};
+
+async function quarantineOne(path, render) {
+  const r = await api("quarantine-file", { path });
+  const f = flagged.find((x) => x.path === path); if (f) f.quarantine_id = r.id;
+  if (render) { renderResults(false); toast("Quarantined " + path.split("/").pop()); refreshQCount(); }
+}
+$("q-all").onclick = async () => {
+  const todo = flagged.filter((f) => f.verdict === "malicious" && !f.quarantine_id);
+  if (!confirm("Move " + todo.length + " malicious file(s) to quarantine?")) return;
+  let n = 0;
+  for (const f of todo) { try { await quarantineOne(f.path, false); n++; } catch (e) { toast(e.message, true); } }
+  renderResults(false); refreshQCount(); toast("Quarantined " + n + " file(s)");
+};
+document.querySelectorAll("[data-f]").forEach((b) => b.onclick = () => {
+  filter = b.dataset.f;
+  document.querySelectorAll("[data-f]").forEach((x) => x.classList.toggle("on", x === b));
+  renderResults(lastState === "finding" || lastState === "scanning");
+});
+
+/* ---------- quarantine tab ---------- */
+async function refreshQCount() {
+  try { const r = await api("quarantine"); $("qcount").textContent = r.items.length; return r.items; } catch (e) { return []; }
+}
+async function renderQuarantine() {
+  const items = await refreshQCount();
+  if (!items.length) { $("qlist").innerHTML = '<div class="empty">Quarantine is empty.</div>'; return; }
+  $("qlist").innerHTML = "<table><tr><th>Original location</th><th>Why</th><th>When</th><th></th></tr>" +
+    items.slice().reverse().map((it) =>
+      '<tr data-id="' + esc(it.id) + '"><td class="mono">' + esc(it.original_path) + '</td><td class="mono">' + esc(it.reason) +
+      '</td><td class="nowrap">' + esc(it.quarantined_at.replace("T", " ")) +
+      '</td><td class="nowrap"><button class="btn small" data-act="restore">Restore</button> ' +
+      '<button class="btn small danger" data-act="delete">Delete</button></td></tr>').join("") + "</table>";
+}
+$("qlist").onclick = async (e) => {
+  const act = e.target.dataset.act, row = e.target.closest("tr"); if (!act || !row) return;
+  const id = row.dataset.id;
+  try {
+    if (act === "delete") {
+      if (!confirm("Delete this file permanently? This can't be undone.")) return;
+      await api("delete", { id }); toast("Deleted");
+    } else {
+      if (!confirm("Restore this file to its original location? Only do this if you're sure it's safe.")) return;
+      const r = await api("restore", { id }); toast("Restored to " + r.path);
+    }
+    renderQuarantine();
+  } catch (err) { toast(err.message, true); }
+};
+
+function show(tab) {
+  $("view-scan").classList.toggle("hidden", tab !== "scan"); $("view-q").classList.toggle("hidden", tab !== "q");
+  $("tab-scan").classList.toggle("on", tab === "scan"); $("tab-q").classList.toggle("on", tab === "q");
+  if (tab === "q") renderQuarantine();
+}
+$("tab-scan").onclick = () => show("scan");
+$("tab-q").onclick = () => show("q");
+
+/* ---------- start-up ---------- */
+(async function init() {
+  try {
+    const info = await api("info");
+    $("ver").textContent = "v" + info.version;
+    $("meta").textContent = info.rules + " rules · " + info.signatures + " signatures";
+    $("qcount").textContent = info.quarantined;
+    $("browse").classList.toggle("hidden", !info.can_browse);
+    $("quick").innerHTML = info.quick.map((q) =>
+      '<button class="chip" data-path="' + esc(q.path) + '">' + esc(q.name) + "</button>").join("");
+    $("quick").onclick = (e) => {
+      const p = e.target.dataset.path; if (!p) return;
+      targets.includes(p) ? targets.splice(targets.indexOf(p), 1) : targets.push(p); renderTargets();
+    };
+    const dl = info.quick.find((q) => q.name === "Downloads"); if (dl) addTarget(dl.path);
+    renderTargets();
+    const s = await api("status");
+    if (s.state !== "idle") { $("progress").classList.remove("hidden"); $("lower").classList.remove("hidden"); startPolling(); }
+  } catch (e) {
+    document.querySelector("main").innerHTML = '<div class="panel"><h2>Can’t connect</h2><p>Open the full link that malscan printed in Terminal (it includes a security code), and keep Terminal open.</p></div>';
+  }
+})();
+</script>
+</body>
+</html>
